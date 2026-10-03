@@ -1,0 +1,121 @@
+@prefix vod:  <http://vod-platform.local/kg#> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+
+#################################################################
+# Ontology — classes and properties.
+#
+# `dependsOn` and `similarTo` are declared owl:TransitiveProperty /
+# owl:SymmetricProperty per the thesis spec's explicit "transitive
+# reasoning about dependencies" example (§5.3) — but the actual reasoning
+# is computed by plain Python in services/graph.py, NOT by pulling in a
+# full OWL-RL reasoner (owlrl). Verified empirically while building this:
+# owlrl.DeductiveClosure(owlrl.OWLRL_Semantics) turned a 5-triple test
+# graph into 122 triples — almost entirely RDFS/OWL vocabulary boilerplate
+# (every resource entailed as owl:Thing, axiomatic triples, etc.), not
+# useful output. These two declarations exist for documentation/interop
+# correctness (a real OWL tool pointed at this file would compute the same
+# closure), but this service's own reasoning is a small, predictable
+# fixed-point loop over just these two properties — see
+# services/graph.py::_compute_closure.
+#################################################################
+
+vod:Service      a owl:Class .
+vod:Deployment    a owl:Class .
+vod:Incident      a owl:Class .
+vod:FaultType    a owl:Class .
+
+vod:dependsOn a owl:ObjectProperty, owl:TransitiveProperty ;
+  rdfs:domain vod:Service ;
+  rdfs:range vod:Service ;
+  rdfs:comment "Service A depends on Service B: B being down/degraded can affect A. Includes both synchronous (delivery-service -> catalog-service) and event-driven data-freshness dependencies (catalog-service -> upload-service), not just synchronous HTTP calls — see obsidian-vault/architecture/services-overview.md for the source topology this was seeded from." .
+
+vod:causedBy a owl:ObjectProperty ;
+  rdfs:domain vod:Incident ;
+  rdfs:range vod:Service ;
+  rdfs:comment "The service identified (ground truth, or agent-inferred) as the root cause of this incident." .
+
+vod:deployedAt a owl:ObjectProperty ;
+  rdfs:domain vod:Deployment ;
+  rdfs:range vod:Service ;
+  rdfs:comment "Which service a Deployment instance was deployed to. No Deployment instances exist yet — this project has no deploy-history data source anywhere (same gap as agent-service's un-built get_recent_deployments tool, see its CLAUDE.md); the class/property exist so this doesn't need an ontology change whenever that data does show up." .
+
+vod:hasFaultType a owl:ObjectProperty ;
+  rdfs:domain vod:Incident ;
+  rdfs:range vod:FaultType ;
+  rdfs:comment "Which category of fault this incident was." .
+
+vod:hasSymptom a owl:DatatypeProperty ;
+  rdfs:domain vod:Incident ;
+  rdfs:range xsd:string ;
+  rdfs:comment "A free-text observed symptom (e.g. 'p95 latency > 2s on delivery-service'). Not its own class — the spec lists Service/Deployment/Incident/FaultType as the entities, symptoms are just descriptive strings attached to an Incident." .
+
+vod:occurredAt a owl:DatatypeProperty ;
+  rdfs:domain vod:Incident ;
+  rdfs:range xsd:dateTime ;
+  rdfs:comment "Ground-truth injection time (chaos-injector) or detection time (agent-service) — the timestamp the evaluation protocol's time-to-detect metric is computed against." .
+
+vod:similarTo a owl:ObjectProperty, owl:SymmetricProperty ;
+  rdfs:domain vod:Incident ;
+  rdfs:range vod:Incident ;
+  rdfs:comment "Links to a similar past incident. Symmetric: if A similarTo B, B similarTo A — only one direction needs to be asserted when writing a new incident." .
+
+#################################################################
+# FaultType instances — matches the exact five fault categories the
+# thesis spec's chaos-injection module names (§4.2): "kašnjenje, error
+# rate, resource exhaustion, cascading failure, dependency timeout".
+#################################################################
+
+vod:Latency            a vod:FaultType ; rdfs:label "Latency" .
+vod:ErrorRate          a vod:FaultType ; rdfs:label "Error rate" .
+vod:ResourceExhaustion a vod:FaultType ; rdfs:label "Resource exhaustion" .
+vod:CascadingFailure   a vod:FaultType ; rdfs:label "Cascading failure" .
+vod:DependencyTimeout  a vod:FaultType ; rdfs:label "Dependency timeout" .
+
+#################################################################
+# Service topology — every real service in this monorepo, and the real
+# dependsOn edges as documented in
+# obsidian-vault/architecture/services-overview.md at the time this was
+# seeded (2026-09-22). Update both together if the topology changes.
+#################################################################
+
+vod:upload-service a vod:Service ; rdfs:label "upload-service" .
+vod:catalog-service a vod:Service ; rdfs:label "catalog-service" .
+vod:transcoding-service a vod:Service ; rdfs:label "transcoding-service" .
+vod:delivery-service a vod:Service ; rdfs:label "delivery-service" .
+vod:notification-service a vod:Service ; rdfs:label "notification-service" .
+vod:frontend a vod:Service ; rdfs:label "frontend" .
+vod:agent-service a vod:Service ; rdfs:label "agent-service" .
+vod:knowledge-graph-service a vod:Service ; rdfs:label "knowledge-graph-service" .
+vod:chaos-injector a vod:Service ; rdfs:label "chaos-injector" .
+
+# catalog-service consumes upload-service's upload.created event (async,
+# but a dropped/delayed event still means catalog-service's data is stale
+# — a real dependency for RCA purposes, not just synchronous calls).
+vod:catalog-service vod:dependsOn vod:upload-service .
+# catalog-service consumes transcoding-service's completion event to flip
+# availability_status ready/failed.
+vod:catalog-service vod:dependsOn vod:transcoding-service .
+# transcoding-service consumes upload-service's event to know there's a
+# job to do.
+vod:transcoding-service vod:dependsOn vod:upload-service .
+# notification-service consumes transcoding-service's completion event.
+vod:notification-service vod:dependsOn vod:transcoding-service .
+# delivery-service's one synchronous call (GET /catalog/{id}) — the
+# system's one exception to async-only integration, see root CLAUDE.md.
+vod:delivery-service vod:dependsOn vod:catalog-service .
+# frontend's browser-side synchronous calls to all four app services.
+vod:frontend vod:dependsOn vod:upload-service .
+vod:frontend vod:dependsOn vod:catalog-service .
+vod:frontend vod:dependsOn vod:delivery-service .
+vod:frontend vod:dependsOn vod:notification-service .
+
+# agent-service/knowledge-graph-service/chaos-injector are deliberately
+# NOT given dependsOn edges onto the VOD pipeline services above: none of
+# them call a VOD service directly today (agent-service's tools hit
+# Prometheus/Loki/Jaeger, not catalog-service's API) — they're tooling
+# around the pipeline, not part of it. Revisit if that ever changes (e.g.
+# chaos-injector calling into a service's control endpoint would be a real
+# edge).

@@ -1,0 +1,19 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Local env overrides
+.env
+
+# Dynamic incident data written at runtime (services/graph.py::add_incident)
+# — not something to commit, same reasoning as localstack-data/s3-backup in
+# vod-infra. data/topology.ttl (the static seed) IS committed; only this one
+# file under data/ is excluded.
+data/incidents.ttl
