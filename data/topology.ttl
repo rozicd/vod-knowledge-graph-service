@@ -23,6 +23,13 @@
 #################################################################
 
 vod:Service      a owl:Class .
+# Shared infrastructure the services run on (S3, DynamoDB, SQS, SNS and the
+# LocalStack runtime hosting them). A subclass of vod:Service so dependsOn,
+# causedBy and the incident-write validation work for them unchanged —
+# instances are typed with BOTH classes explicitly, since this graph does
+# no RDFS subclass inference.
+vod:InfrastructureComponent a owl:Class ;
+  rdfs:subClassOf vod:Service .
 vod:Deployment    a owl:Class .
 vod:Incident      a owl:Class .
 vod:FaultType    a owl:Class .
@@ -90,6 +97,57 @@ vod:frontend a vod:Service ; rdfs:label "frontend" .
 vod:agent-service a vod:Service ; rdfs:label "agent-service" .
 vod:knowledge-graph-service a vod:Service ; rdfs:label "knowledge-graph-service" .
 vod:chaos-injector a vod:Service ; rdfs:label "chaos-injector" .
+
+#################################################################
+# Infrastructure components — what the services above actually run on.
+# Locally these are all emulated by one LocalStack container (the project
+# does not deploy to AWS), so a LocalStack problem is a shared failure
+# domain for every component below it. Edges follow the real client usage
+# in each service's code (clients/aws.py + workers), not the fault scenarios.
+#################################################################
+
+vod:localstack a vod:Service, vod:InfrastructureComponent ;
+  rdfs:label "localstack" ;
+  rdfs:comment "The LocalStack container emulating the AWS APIs below. Shared runtime: if it is slow or down, every AWS-API component is affected." .
+vod:s3 a vod:Service, vod:InfrastructureComponent ;
+  rdfs:label "s3" ;
+  rdfs:comment "Object storage: raw uploads, transcoded renditions (shared bucket, different key prefixes), and the target of presigned playback URLs." .
+vod:dynamodb a vod:Service, vod:InfrastructureComponent ;
+  rdfs:label "dynamodb" ;
+  rdfs:comment "Per-service metadata tables (upload-service, catalog-service, notification-service each own a separate table)." .
+vod:sqs a vod:Service, vod:InfrastructureComponent ;
+  rdfs:label "sqs" ;
+  rdfs:comment "Per-consumer subscriber queues (+ DLQs) that workers poll for upload.created / transcoding.completed events." .
+vod:sns a vod:Service, vod:InfrastructureComponent ;
+  rdfs:label "sns" ;
+  rdfs:comment "upload-events and transcoding-events topics, fanning each event out to one SQS queue per consumer." .
+
+vod:s3       vod:dependsOn vod:localstack .
+vod:dynamodb vod:dependsOn vod:localstack .
+vod:sqs      vod:dependsOn vod:localstack .
+vod:sns      vod:dependsOn vod:localstack .
+# Queue contents arrive via SNS subscriptions, so a stalled topic starves
+# the queues behind it.
+vod:sqs      vod:dependsOn vod:sns .
+
+# upload-service: writes objects to S3, its own record to DynamoDB, publishes
+# upload.created to SNS.
+vod:upload-service vod:dependsOn vod:s3 .
+vod:upload-service vod:dependsOn vod:dynamodb .
+vod:upload-service vod:dependsOn vod:sns .
+# catalog-service: its own DynamoDB table; consumes two SQS queues.
+vod:catalog-service vod:dependsOn vod:dynamodb .
+vod:catalog-service vod:dependsOn vod:sqs .
+# transcoding-service: S3 for source/renditions, SQS jobs queue, SNS for
+# the completion event.
+vod:transcoding-service vod:dependsOn vod:s3 .
+vod:transcoding-service vod:dependsOn vod:sqs .
+vod:transcoding-service vod:dependsOn vod:sns .
+# delivery-service: presigned S3 URLs (and an S3 head_bucket readiness check).
+vod:delivery-service vod:dependsOn vod:s3 .
+# notification-service: its own DynamoDB table; consumes an SQS queue.
+vod:notification-service vod:dependsOn vod:dynamodb .
+vod:notification-service vod:dependsOn vod:sqs .
 
 # catalog-service consumes upload-service's upload.created event (async,
 # but a dropped/delayed event still means catalog-service's data is stale
