@@ -62,7 +62,7 @@ vod:hasSymptom a owl:DatatypeProperty ;
 vod:occurredAt a owl:DatatypeProperty ;
   rdfs:domain vod:Incident ;
   rdfs:range xsd:dateTime ;
-  rdfs:comment "Ground-truth injection time (chaos-injector) or detection time (agent-service) — the timestamp the evaluation protocol's time-to-detect metric is computed against." .
+  rdfs:comment "Ground-truth injection time or detection time — the timestamp the evaluation protocol's time-to-detect metric is computed against." .
 
 vod:similarTo a owl:ObjectProperty, owl:SymmetricProperty ;
   rdfs:domain vod:Incident ;
@@ -96,7 +96,6 @@ vod:notification-service a vod:Service ; rdfs:label "notification-service" .
 vod:frontend a vod:Service ; rdfs:label "frontend" .
 vod:agent-service a vod:Service ; rdfs:label "agent-service" .
 vod:knowledge-graph-service a vod:Service ; rdfs:label "knowledge-graph-service" .
-vod:chaos-injector a vod:Service ; rdfs:label "chaos-injector" .
 
 #################################################################
 # Infrastructure components — what the services above actually run on.
@@ -170,10 +169,9 @@ vod:frontend vod:dependsOn vod:catalog-service .
 vod:frontend vod:dependsOn vod:delivery-service .
 vod:frontend vod:dependsOn vod:notification-service .
 
-# agent-service/knowledge-graph-service/chaos-injector are deliberately
-# NOT given dependsOn edges onto the VOD pipeline services above: none of
-# them call a VOD service directly today (agent-service's tools hit
-# Prometheus/Loki/Jaeger, not catalog-service's API) — they're tooling
-# around the pipeline, not part of it. Revisit if that ever changes (e.g.
-# chaos-injector calling into a service's control endpoint would be a real
-# edge).
+# agent-service/knowledge-graph-service are deliberately NOT given dependsOn
+# edges onto the VOD pipeline services above: neither calls a VOD service
+# directly today (agent-service's tools hit Prometheus/Loki/Jaeger, not
+# catalog-service's API) — they're tooling around the pipeline, not part of
+# it. The fault-injection harness is not modelled at all: the agent must not
+# learn from the graph that it exists.
