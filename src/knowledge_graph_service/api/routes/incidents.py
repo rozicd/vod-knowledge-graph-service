@@ -22,6 +22,13 @@ def create_incident(request: IncidentCreateRequest) -> dict:
     return {"incident_id": request.incident_id, "status": "created"}
 
 
+@router.delete("")
+def reset_incidents() -> dict:
+    """Remove ALL incidents (topology untouched). For the evaluation runner's
+    per-trial history reset — not something the agent calls."""
+    return {"deleted": graph_service.reset_incidents()}
+
+
 @router.get("/{incident_id}", response_model=Incident)
 def get_incident(incident_id: str) -> Incident:
     incident = graph_service.get_incident(incident_id)

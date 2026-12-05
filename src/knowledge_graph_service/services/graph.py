@@ -167,6 +167,24 @@ def add_incident(
     _incidents_written_total.add(1, {"fault_type": fault_type})
 
 
+def reset_incidents() -> int:
+    """Deletes every incident (the dynamic data only — the static topology is
+    untouched), persists the now-empty store, and rebuilds the query graph.
+    Returns how many incidents were removed.
+
+    Exists for the evaluation runner, which needs a known incident history
+    before each trial (leave-one-out — see chaos-injector's evaluation
+    package). Destructive by design: the incident store holds only
+    chaos-injected incidents today, nothing that can't be regenerated.
+    """
+    with _lock:
+        incident_uris = set(_incidents_graph.subjects(RDF.type, VOD.Incident))
+        _incidents_graph.remove((None, None, None))
+        _incidents_graph.serialize(destination=settings.incidents_path, format="turtle")
+        _rebuild_query_graph()
+    return len(incident_uris)
+
+
 def get_incident(incident_id: str) -> Incident | None:
     incident_uri = VOD[f"incident-{incident_id}"]
     with _lock:
